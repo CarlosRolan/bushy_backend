@@ -9,3 +9,9 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 20
+      - key: DEBUG_LOGS
+        value: "false"
+      - key: ENABLE_HEARTBEAT_LOGS
+        value: "false"
+      - key: HEARTBEAT_INTERVAL_MS
+        value: "3000"

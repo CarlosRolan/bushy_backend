@@ -1,4 +1,6 @@
 import { createServer } from "node:http";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { WebSocketServer } from "ws";
 import Msg, {
   ACTION_EXIT,
@@ -11,7 +13,53 @@ import Msg, {
   ACTION_MAX_PLAYERS
 } from "../msg.mjs";
 
+loadLocalEnvFile();
+
 const PORT = Number(process.env.PORT) || 5500;
+const DEBUG_LOGS = process.env.DEBUG_LOGS === "true";
+const ENABLE_HEARTBEAT_LOGS = process.env.ENABLE_HEARTBEAT_LOGS === "true";
+const HEARTBEAT_INTERVAL_MS = Number(process.env.HEARTBEAT_INTERVAL_MS) || 3000;
+
+function loadLocalEnvFile() {
+  const envPath = resolve(process.cwd(), ".env");
+  if (!existsSync(envPath)) {
+    return;
+  }
+
+  const content = readFileSync(envPath, "utf8");
+  for (const rawLine of content.split("\n")) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) {
+      continue;
+    }
+
+    const separatorIndex = line.indexOf("=");
+    if (separatorIndex <= 0) {
+      continue;
+    }
+
+    const key = line.slice(0, separatorIndex).trim();
+    const value = line.slice(separatorIndex + 1).trim();
+    if (process.env[key] === undefined) {
+      process.env[key] = value;
+    }
+  }
+}
+
+function debug(...args) {
+  if (DEBUG_LOGS) {
+    console.log(...args);
+  }
+}
+
+function info(...args) {
+  console.log(...args);
+}
+
+function error(...args) {
+  console.error(...args);
+}
+
 const server = createServer((req, res) => {
   if (req.url === "/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -28,19 +76,19 @@ const playerIds = new Set();
 
 function listenConnections() {
   wss.on("connection", function connection(ws) {
-    console.log("onConnection");
+    debug("onConnection");
 
     ws.on("message", function incoming(message) {
-      console.log("onMsg");
+      debug("onMsg");
       try {
         handleClientMsg(JSON.parse(message), ws);
       } catch (error) {
-        console.log("Invalid message payload", error);
+        error("Invalid message payload", error);
       }
     });
 
     ws.on("close", function close() {
-      console.log("onClose");
+      debug("onClose");
       onClientExit(ws);
     });
   });
@@ -50,7 +98,7 @@ function listenConnections() {
 function handleClientMsg(message, ws) {
   const { ACTION, CONTENT } = message;
 
-  console.log(message);
+  debug(message);
 
   switch (ACTION) {
 
@@ -67,7 +115,7 @@ function handleClientMsg(message, ws) {
       break;
 
     default:
-      console.log("Unknown action:", ACTION);
+      debug("Unknown action:", ACTION);
       break;
   }
 }
@@ -88,7 +136,7 @@ function onNewPlayer(playerId, ws) {
     //Sending msg to the player
     sendMsgToClient(ws, new Msg(ACTION_MAP_INFO, Array.from(playerIds)));
   } else {
-    console.log("MAX Players reached");
+    debug("MAX Players reached");
     sendMsgToClient(ws, new Msg(ACTION_MAX_PLAYERS));
   }
 }
@@ -110,9 +158,9 @@ function onNewPosition(content) {
 function onClientExit(ws) {
 
   if (ws.id) {
-    console.log("PLAYER[" + ws.id + "] has left");
+    debug("PLAYER[" + ws.id + "] has left");
     playerIds.delete(ws.id);
-    console.log(playerIds);
+    debug(playerIds);
     broadcastExcept(ws, new Msg(ACTION_EXIT, ws.id));
   }
 }
@@ -122,7 +170,7 @@ function sendMsgToClient(ws, msg) {
   try {
     ws.send(msg.pack());
   } catch (error) {
-    console.log(error);
+    console.error(error);
   }
 }
 
@@ -142,9 +190,14 @@ function broadcastExcept(excludedClient, message) {
 
 listenConnections();
 server.listen(PORT, () => {
-  console.log(`Server listening on port ${PORT}`);
+  info(`Server listening on port ${PORT}`);
+  info(`Debug logs: ${DEBUG_LOGS ? "enabled" : "disabled"}`);
+  info(`Heartbeat logs: ${ENABLE_HEARTBEAT_LOGS ? "enabled" : "disabled"}`);
 });
 
-setInterval(() => {
-  console.log(playerIds);
-}, 3000);
+if (ENABLE_HEARTBEAT_LOGS) {
+  info(`Heartbeat interval: ${HEARTBEAT_INTERVAL_MS}ms`);
+  setInterval(() => {
+    info("Connected players:", Array.from(playerIds));
+  }, HEARTBEAT_INTERVAL_MS);
+}
