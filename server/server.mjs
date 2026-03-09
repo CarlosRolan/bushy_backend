@@ -16,8 +16,7 @@ import Msg, {
 loadLocalEnvFile();
 
 const PORT = Number(process.env.PORT) || 5500;
-const DEBUG_LOGS = process.env.DEBUG_LOGS === "true";
-const ENABLE_HEARTBEAT_LOGS = process.env.ENABLE_HEARTBEAT_LOGS === "true";
+const DEBUG_LOGS = parseBoolean(process.env.DEBUG_LOGS);
 const HEARTBEAT_INTERVAL_MS = Number(process.env.HEARTBEAT_INTERVAL_MS) || 3000;
 
 function loadLocalEnvFile() {
@@ -44,6 +43,13 @@ function loadLocalEnvFile() {
       process.env[key] = value;
     }
   }
+}
+
+function parseBoolean(value) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  return value.trim().toLowerCase() === "true";
 }
 
 function debug(...args) {
@@ -191,11 +197,10 @@ function broadcastExcept(excludedClient, message) {
 listenConnections();
 server.listen(PORT, () => {
   info(`Server listening on port ${PORT}`);
-  info(`Debug logs: ${DEBUG_LOGS ? "enabled" : "disabled"}`);
-  info(`Heartbeat logs: ${ENABLE_HEARTBEAT_LOGS ? "enabled" : "disabled"}`);
+  info(`Debug mode: ${DEBUG_LOGS ? "enabled" : "disabled"}`);
 });
 
-if (ENABLE_HEARTBEAT_LOGS) {
+if (DEBUG_LOGS) {
   info(`Heartbeat interval: ${HEARTBEAT_INTERVAL_MS}ms`);
   setInterval(() => {
     info("Connected players:", Array.from(playerIds));
