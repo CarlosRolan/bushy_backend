@@ -88,8 +88,8 @@ function listenConnections() {
       debug("onMsg");
       try {
         handleClientMsg(JSON.parse(message), ws);
-      } catch (error) {
-        error("Invalid message payload", error);
+      } catch (err) {
+        error("Invalid message payload", err);
       }
     });
 
