@@ -16,6 +16,16 @@ import Msg, {
 loadLocalEnvFile();
 
 const PORT = Number(process.env.PORT) || 5500;
+// Only the Cloudflare Tunnel on this machine should reach the server.
+const HOST = process.env.HOST || "127.0.0.1";
+// Comma-separated list of sites that may open a WebSocket.
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || "https://bushy-frontend.vercel.app")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const MAX_PAYLOAD_BYTES = Number(process.env.MAX_PAYLOAD_BYTES) || 4096;
+// The menu also opens short connections to check the server, so this is well above the player limit.
+const MAX_CONNECTIONS = Number(process.env.MAX_CONNECTIONS) || 50;
 const DEBUG_LOGS = parseBoolean(process.env.DEBUG_LOGS);
 const HEARTBEAT_INTERVAL_MS = Number(process.env.HEARTBEAT_INTERVAL_MS) || 3000;
 
@@ -77,8 +87,20 @@ const server = createServer((req, res) => {
   res.end("Maze websocket server running");
 });
 
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, maxPayload: MAX_PAYLOAD_BYTES, verifyClient });
 const playerIds = new Set();
+
+function verifyClient({ origin }, done) {
+  if (!ALLOWED_ORIGINS.includes(origin)) {
+    debug("Rejected origin:", origin);
+    done(false, 403);
+  } else if (wss.clients.size >= MAX_CONNECTIONS) {
+    debug("Max connections reached");
+    done(false, 503);
+  } else {
+    done(true);
+  }
+}
 
 function listenConnections() {
   wss.on("connection", function connection(ws) {
@@ -91,6 +113,11 @@ function listenConnections() {
       } catch (err) {
         error("Invalid message payload", err);
       }
+    });
+
+    // Without this listener, a message over maxPayload would crash the process.
+    ws.on("error", function onError(err) {
+      debug("Connection error:", err.message);
     });
 
     ws.on("close", function close() {
@@ -195,8 +222,8 @@ function broadcastExcept(excludedClient, message) {
 }
 
 listenConnections();
-server.listen(PORT, () => {
-  info(`Server listening on port ${PORT}`);
+server.listen(PORT, HOST, () => {
+  info(`Server listening on ${HOST}:${PORT}`);
   info(`Debug mode: ${DEBUG_LOGS ? "enabled" : "disabled"}`);
 });
 
